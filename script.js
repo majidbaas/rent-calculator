@@ -6,7 +6,14 @@ function calc({R0, D0, D1, Fp, mode}) {
   const fixed = R0 * F, variable = R0 * V * eff, R1 = fixed + variable;
   return {F, V, ratio, fixed, variable, R1, delta: R1 - R0, pct: (R1 / R0 - 1) * 100, fx: (ratio - 1) * 100};
 }
-if (typeof document === 'undefined') { module.exports = {calc}; } else { init(); }
+/* تقسیم مبلغ کل (تومان صحیح) بین n مالک؛ سهم‌ها مضرب unit، اختلاف هر دو سهم حداکثر unit */
+function split(total, n, unit = 1000) {
+  const units = Math.floor(total / unit), left = total - units * unit;
+  const q = Math.floor(units / n), x = units % n;
+  const shares = Array.from({length: n}, (_, i) => (q + (i < x ? 1 : 0)) * unit);
+  return {shares, left};
+}
+if (typeof document === 'undefined') { module.exports = {calc, split}; } else { init(); }
 
 function init() {
   /* ===== ابزارها ===== */
@@ -22,7 +29,7 @@ function init() {
   const dirT = n => Math.round(Math.abs(n)) === 0 ? 'بدون تغییر' : T(Math.abs(n)) + (n > 0 ? ' افزایش' : ' کاهش');
   const cls = n => Math.abs(n) < 0.005 ? '' : n > 0 ? 'pos' : 'neg';
   const short = n => n >= 1e9 ? toFa(+(n / 1e9).toFixed(2)) + ' میلیارد' : n >= 1e6 ? toFa(+(n / 1e6).toFixed(1)) + ' میلیون' : fmt(n);
-  const DEF = {r0: '1,000,000,000', d0: '100,000', d1: '150,000', fp: '50', vp: '50', mode: 'sym'};
+  const DEF = {r0: '1,000,000,000', d0: '100,000', d1: '150,000', fp: '50', vp: '50', own: '3', mode: 'sym'};
   const KEY = 'rentCalc.v1';
   let state = {...DEF};
   try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -34,7 +41,7 @@ function init() {
     el.value = (i ? Number(i).toLocaleString('en-US') : '') + (f.length ? '.' + f.join('') : '');
   };
   const setAll = () => {
-    ['r0', 'd0', 'd1', 'fp', 'vp'].forEach(k => $(k).value = state[k]);
+    ['r0', 'd0', 'd1', 'fp', 'vp', 'own'].forEach(k => $(k).value = state[k]);
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
   };
 
@@ -42,7 +49,7 @@ function init() {
   function render() {
     const R0 = num($('r0').value), D0 = num($('d0').value), D1 = num($('d1').value);
     const Fp = num($('fp').value), Vp = num($('vp').value), mode = state.mode;
-    state = {r0: $('r0').value, d0: $('d0').value, d1: $('d1').value, fp: $('fp').value, vp: $('vp').value, mode};
+    state = {r0: $('r0').value, d0: $('d0').value, d1: $('d1').value, fp: $('fp').value, vp: $('vp').value, own: $('own').value, mode};
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
 
     document.querySelectorAll('#chips button').forEach(b => {
@@ -60,7 +67,7 @@ function init() {
 
     if (err.length) {
       ['o-r1', 'o-delta', 'o-r0', 'o-fixed', 'o-var', 'o-d', 'o-p', 'o-fx'].forEach(i => $(i).textContent = '—');
-      $('rows').innerHTML = ''; $('chart').innerHTML = ''; $('plain').textContent = ''; return;
+      $('plain').textContent = ''; renderOwners(null); return;
     }
     const r = calc({R0, D0, D1, Fp, mode});
     $('o-r1').textContent = T(r.R1);
@@ -75,34 +82,30 @@ function init() {
       (mode === 'floor' ? ' (و در صورت کاهش نرخ ارز، بدون پایین‌تر رفتن از مبلغ پایه)' : '') +
       ` تغییر می‌دهیم (${T(r.variable)}). مجموع این دو بخش، اجاره ماهانه جدید خواهد بود: ${T(r.R1)}.`;
 
-    /* جدول سناریوها */
-    const sc = [[0, 'نرخ ارز بدون تغییر'], [10, 'افزایش ۱۰ درصدی'], [20, 'افزایش ۲۰ درصدی'], [30, 'افزایش ۳۰ درصدی'],
-      [50, 'افزایش ۵۰ درصدی'], [80, 'افزایش ۸۰ درصدی'], [100, 'افزایش ۱۰۰ درصدی'], [-10, 'کاهش ۱۰ درصدی'], [-20, 'کاهش ۲۰ درصدی']];
-    $('rows').innerHTML = sc.map(([c, name]) => {
-      const d = D0 * (1 + c / 100), s = calc({R0, D0, D1: d, Fp, mode});
-      return `<tr><td>${name}</td><td>${fmt(d)}</td><td><b>${fmt(s.R1)}</b></td><td class="${cls(s.delta)}">${dirP(s.pct)}</td></tr>`;
-    }).join('');
-
-    drawChart(R0, D0, D1, Fp, mode, r);
+    renderOwners(Math.round(r.R1));
   }
 
-  function drawChart(R0, D0, D1, Fp, mode, cur) {
-    const W = 640, H = 280, L = 70, Rr = 20, Tp = 16, B = 40, xs = [];
-    for (let c = -30; c <= 100; c += 5) xs.push(c);
-    const ys = xs.map(c => calc({R0, D0, D1: D0 * (1 + c / 100), Fp, mode}).R1);
-    const lo = Math.min(...ys, R0) * 0.97, hi = Math.max(...ys, R0) * 1.03;
-    const X = c => L + (c + 30) / 130 * (W - L - Rr), Y = v => Tp + (1 - (v - lo) / (hi - lo)) * (H - Tp - B);
-    const path = xs.map((c, i) => (i ? 'L' : 'M') + X(c).toFixed(1) + ' ' + Y(ys[i]).toFixed(1)).join('');
-    let g = '';
-    for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Y(v);
-      g += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" stroke="#e3e8ef"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${short(v)}</text>`; }
-    [-30, 0, 50, 100].forEach(c => g += `<text x="${X(c)}" y="${H - 14}" text-anchor="middle">${c > 0 ? '+' : ''}${c}%</text>`);
-    const fx = Math.max(-30, Math.min(100, cur.fx));
-    g += `<line x1="${X(0)}" x2="${X(0)}" y1="${Tp}" y2="${H - B}" stroke="#e3e8ef" stroke-dasharray="3 3"/>` +
-      `<line x1="${L}" x2="${W - Rr}" y1="${Y(R0)}" y2="${Y(R0)}" stroke="#98a2b3" stroke-width="2" stroke-dasharray="6 4"/>` +
-      `<path d="${path}" fill="none" stroke="#0f8a5f" stroke-width="3" stroke-linejoin="round"/>` +
-      `<circle cx="${X(fx)}" cy="${Y(cur.R1)}" r="6" fill="#12284c" stroke="#fff" stroke-width="2"/>`;
-    $('chart').innerHTML = g;
+  /* ===== تقسیم بین مالکان ===== */
+  const MAXN = 200;
+  function renderOwners(total) {
+    const raw = $('own').value, n = Number(toEn(raw)), al = $('own-alert'), out = $('own-out');
+    let msg = '';
+    if (raw === '') msg = 'تعداد مالکان را وارد کنید.';
+    else if (!Number.isInteger(n) || n < 1) msg = 'تعداد مالکان باید عدد صحیح مثبت باشد.';
+    else if (n > MAXN) msg = 'حداکثر تعداد مالکان ' + toFa(MAXN) + ' است.';
+    al.hidden = !msg; al.textContent = msg;
+    out.hidden = !!msg || total === null;
+    if (out.hidden) return;
+    const {shares, left} = split(total, n), mn = Math.min(...shares), mx = Math.max(...shares);
+    const sum = shares.reduce((a, b) => a + b, 0);
+    $('s-total').textContent = T(total);
+    $('s-each').textContent = mn === mx ? T(mn) : T(mn) + ' تا ' + T(mx);
+    $('s-sum').textContent = T(sum);
+    $('s-note').textContent = (left === 0
+      ? 'مجموع سهم‌ها دقیقاً برابر کل اجاره است.'
+      : `کل اجاره بر ۱٬۰۰۰ تومان بخش‌پذیر نیست؛ ${T(left)} (کمتر از ۱٬۰۰۰ تومان) باقی می‌ماند و به سهم‌ها افزوده نشده است. مجموع سهم‌ها + باقی‌مانده = کل اجاره.`) +
+      (mn !== mx ? ' اختلاف بین بیشترین و کمترین سهم، ۱٬۰۰۰ تومان است (کمترین اختلاف ممکن).' : '');
+    $('s-list').innerHTML = shares.map((v, i) => `<li><span>مالک ${toFa(i + 1)}</span><b>${T(v)}</b></li>`).join('');
   }
 
   /* ===== رویدادها ===== */
@@ -115,6 +118,7 @@ function init() {
   $('chips').addEventListener('click', e => { const f = e.target.dataset.f; if (!f) return;
     if (f === 'custom') { $('fp').focus(); $('fp').select(); return; }
     $('fp').value = f; $('vp').value = String(100 - f); render(); });
+  $('own').addEventListener('input', () => { $('own').value = toEn($('own').value).replace(/[^\d]/g, ''); render(); });
   document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { state.mode = r.value; render(); }));
   $('reset').onclick = () => { state = {...DEF}; setAll(); render(); };
   $('print').onclick = () => window.print();
@@ -126,7 +130,8 @@ function init() {
       `نرخ ارز مبنا: ${$('d0').value && toFa($('d0').value)} — نرخ ارز جدید: ${toFa($('d1').value)} تومان`,
       'اجاره پایه: ' + $('o-r0').textContent, 'بخش ثابت: ' + $('o-fixed').textContent, 'بخش متغیر: ' + $('o-var').textContent,
       'اجاره جدید: ' + $('o-r1').textContent, 'تغییر: ' + $('o-d').textContent + ' (' + $('o-p').textContent + ')',
-      'تغییر نرخ ارز: ' + $('o-fx').textContent].join('\n');
+      'تغییر نرخ ارز: ' + $('o-fx').textContent,
+      ...($('own-out').hidden ? [] : [`تقسیم بین ${toFa($('own').value)} مالک — سهم هر مالک: ` + $('s-each').textContent, $('s-note').textContent])].join('\n');
     try { await navigator.clipboard.writeText(t); }
     catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
     $('copy').textContent = 'کپی شد ✓'; setTimeout(() => $('copy').textContent = 'کپی نتیجه', 1500);

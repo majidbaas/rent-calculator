@@ -79,19 +79,19 @@
   </div>
 </section>
 
-<section class="card">
-  <h2>جدول سناریوها</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>سناریو</th><th>نرخ ارز فرضی</th><th>اجاره محاسبه‌شده</th><th>تغییر نسبت به پایه</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table></div>
-</section>
-
-<section class="card">
-  <h2>نمودار مقایسه‌ای</h2>
-  <div class="legend"><span><i class="l1"></i>اجاره تعدیل‌شده</span><span><i class="l2"></i>اجاره پایه</span><span><i class="l3"></i>نرخ فعلی</span></div>
-  <svg id="chart" viewBox="0 0 640 280" role="img" aria-label="نمودار اجاره بر حسب تغییر نرخ ارز"></svg>
-  <p class="note">محور افقی: درصد تغییر نرخ ارز نسبت به نرخ مبنا</p>
+<section class="card owners" id="owners">
+  <h2>تقسیم اجاره بین مالکان</h2>
+  <label>تعداد مالکان<input id="own" inputmode="numeric" dir="ltr"></label>
+  <div id="own-alert" class="alert" hidden></div>
+  <div id="own-out">
+    <div class="cards">
+      <div><small>کل اجاره پس از تعدیل</small><b id="s-total">—</b></div>
+      <div><small>سهم هر مالک</small><b id="s-each">—</b></div>
+      <div><small>مجموع سهم‌ها</small><b id="s-sum">—</b></div>
+    </div>
+    <p class="note" id="s-note"></p>
+    <ul class="shares" id="s-list"></ul>
+  </div>
 </section>
 
 <p class="foot">این ابزار صرفاً یک ماشین‌حساب و ابزار سناریوسازی است.</p>
